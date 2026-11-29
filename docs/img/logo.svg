@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <!-- BITS Autologin: Wi-Fi in the crest colours on campus indigo, with a "logged in" tick. -->
+  <defs><clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath></defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="#1a165a"/>
+    <rect width="64" height="14" fill="#ed1c24"/><rect x="64" width="64" height="14" fill="#f0a413"/>
+    <rect x="128" width="64" height="14" fill="#76c2e5"/><rect x="192" width="64" height="14" fill="#3a35a8"/>
+  </g>
+  <g fill="none" stroke-width="20" stroke-linecap="round">
+    <path d="M60.12 116.12A96 96 0 0 1 195.88 116.12" stroke="#ed1c24"/>
+    <path d="M82.75 138.75A64 64 0 0 1 173.25 138.75" stroke="#f0a413"/>
+    <path d="M105.37 161.37A32 32 0 0 1 150.63 161.37" stroke="#76c2e5"/>
+  </g>
+  <circle cx="128" cy="184" r="14" fill="#fff"/>
+  <circle cx="194" cy="194" r="34" fill="#fff" stroke="#1a165a" stroke-width="6"/>
+  <path d="M178 195l11 11 21-23" fill="none" stroke="#1f7a46" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
