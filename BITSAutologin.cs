@@ -108,6 +108,8 @@ static class Program
             object shell = Activator.CreateInstance(shellType);
             object lnk = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { Shortcut });
             lnk.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, lnk, new object[] { InstallExe });
+            // Explicit icon so Start menu doesn't keep a cached blank icon from an older exe.
+            lnk.GetType().InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, lnk, new object[] { InstallExe + ",0" });
             lnk.GetType().InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, lnk, null);
         }
         catch { }
