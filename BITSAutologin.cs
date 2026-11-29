@@ -19,7 +19,7 @@ using System.Windows.Forms;
 using System.Xml;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
 [assembly: System.Reflection.AssemblyTitle("BITS Autologin")]
 [assembly: System.Reflection.AssemblyProduct("BITS Autologin")]
 
