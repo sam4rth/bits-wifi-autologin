@@ -12,6 +12,8 @@ Never type your BITS Hyderabad Wi-Fi login again. This small Windows app logs yo
 
 It starts by itself whenever you turn on your laptop and updates itself when a new version is released here.
 
+**Code signing:** this project uses the SignPath Foundation for code signing (application in progress). Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [code signing policy](CODE_SIGNING_POLICY.md).
+
 ## What it does
 
 - Logs you in whenever you join BITS Wi-Fi (or hostel LAN), after waking from sleep, and within about 10 seconds if you get logged out while still connected.
