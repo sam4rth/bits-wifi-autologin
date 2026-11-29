@@ -19,7 +19,7 @@ using System.Windows.Forms;
 using System.Xml;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.3.0")]
 [assembly: System.Reflection.AssemblyTitle("BITS Autologin")]
 [assembly: System.Reflection.AssemblyProduct("BITS Autologin")]
 
@@ -77,6 +77,7 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (s, e) => { Log("CRASH: " + e.ExceptionObject); RestartSoon(); };
         Application.ThreadException += (s, e) => Log("UI error: " + e.Exception);
         if (!TestMode) Install();
+        Updater.NoteStartup();
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -166,32 +167,59 @@ static class Program
 
 class Config
 {
-    public string User, Pass;
+    public string User, Pass, Raw;   // Raw = encrypted password as saved; kept even if it can't be decrypted, so it's never lost
+    static string lastProblem;
+    static string Backup { get { return Program.ConfigFile + ".bak"; } }
 
     /// <summary>Saved logins in the order they are tried. One "username TAB encrypted-password" per line.</summary>
     public static List<Config> LoadAll()
     {
-        var list = new List<Config>();
-        try
+        string problem = null;
+        var lines = Read(Program.ConfigFile, ref problem);
+        if (lines == null && File.Exists(Backup))
         {
-            foreach (var line in File.ReadAllLines(Program.ConfigFile))
+            // Missing or unreadable: use the copy the last save kept.
+            lines = Read(Backup, ref problem);
+            if (lines != null) problem = (problem ?? "Saved logins missing") + "; using backup";
+        }
+        var list = new List<Config>();
+        foreach (var line in lines ?? new string[0])
+        {
+            var p = line.Split('\t');
+            if (p.Length != 2) continue;
+            var c = new Config { User = p[0], Raw = p[1] };
+            // Password is encrypted with Windows DPAPI: only this Windows account on this PC can read it.
+            try { c.Pass = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(p[1]), null, DataProtectionScope.CurrentUser)); }
+            catch (Exception e) { problem = "Can't decrypt the password of " + p[0] + ": " + e.Message; }
+            list.Add(c);
+        }
+        if (problem != lastProblem) { lastProblem = problem; if (problem != null) Program.Log(problem); }
+        return list;
+    }
+
+    /// <summary>File lines, or null if the file is missing or still unreadable after a few retries.</summary>
+    static string[] Read(string file, ref string problem)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { return File.Exists(file) ? File.ReadAllLines(file) : null; }
+            catch (Exception e)
             {
-                var p = line.Split('\t');
-                if (p.Length != 2) continue;
-                // Password is encrypted with Windows DPAPI: only this Windows account on this PC can read it.
-                var pass = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(p[1]), null, DataProtectionScope.CurrentUser));
-                list.Add(new Config { User = p[0], Pass = pass });
+                if (i >= 4) { problem = "Can't read " + Path.GetFileName(file) + ": " + e.Message; return null; }
+                Thread.Sleep(200);
             }
         }
-        catch { }
-        return list;
     }
 
     public static void SaveAll(List<Config> list)
     {
         Directory.CreateDirectory(Program.DataDir);
-        File.WriteAllLines(Program.ConfigFile, list.Select(c => c.User + "\t" +
-            Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(c.Pass), null, DataProtectionScope.CurrentUser))));
+        var tmp = Program.ConfigFile + ".tmp";
+        File.WriteAllLines(tmp, list.Select(c => c.User + "\t" + (c.Raw ??
+            Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(c.Pass), null, DataProtectionScope.CurrentUser)))));
+        // Swap in whole and keep the previous file as .bak, so a crash or update mid-save can't wipe the logins.
+        if (File.Exists(Program.ConfigFile)) File.Replace(tmp, Program.ConfigFile, Backup);
+        else File.Move(tmp, Program.ConfigFile);
     }
 }
 
@@ -342,10 +370,34 @@ class Portal
 
 static class Updater
 {
+    public static string State = "", UpdatedFrom;   // UpdatedFrom = previous version if this start followed an update
+    public static event Action Changed;
+    static int busy;
+
+    static void Set(string s) { State = s; var c = Changed; if (c != null) c(); }
+
+    /// <summary>Remembers the running version, so the first start after an update can say so.</summary>
+    public static void NoteStartup()
+    {
+        var f = Path.Combine(Program.DataDir, "version.txt");
+        var now = Program.Version.ToString(3);
+        string prev = null;
+        try { prev = File.ReadAllText(f).Trim(); } catch { }
+        if (prev != null && prev != now) { UpdatedFrom = prev; Program.Log("Now running v" + now + " (was v" + prev + ")"); }
+        try { Directory.CreateDirectory(Program.DataDir); File.WriteAllText(f, now); } catch { }
+    }
+
     /// <summary>Checks GitHub Releases; if there's a newer version, downloads and runs it (it replaces this copy and restarts).</summary>
     public static void Run()
     {
-        if (Program.TestMode) return;
+        if (Interlocked.Exchange(ref busy, 1) == 1) return;
+        try { RunOnce(); } finally { busy = 0; }
+    }
+
+    static void RunOnce()
+    {
+        if (Program.TestMode) { Set("Update checks are off in test mode."); return; }
+        Set("Checking for updates…");
         try
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072 | (SecurityProtocolType)12288;   // TLS 1.2 / 1.3
@@ -357,10 +409,12 @@ static class Updater
             }
             var tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9.]+)\"");
             var url = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://github\\.com/" + Regex.Escape(Program.Repo) + "/releases/download/[^\"]+\\.exe)\"");
-            if (!tag.Success || !url.Success) return;
+            if (!tag.Success || !url.Success) { Set("Couldn't read the latest release. Will try again later."); return; }
             var latest = new Version(tag.Groups[1].Value);
-            if (latest <= new Version(Program.Version.Major, Program.Version.Minor, Program.Version.Build)) return;
+            if (latest <= new Version(Program.Version.Major, Program.Version.Minor, Program.Version.Build))
+            { Set("Up to date (checked " + DateTime.Now.ToString("t") + ")."); return; }
 
+            Set("New version v" + latest + " found. Downloading…");
             var tmp = Path.Combine(Path.GetTempPath(), "BITS-Autologin-update.exe");
             using (var wc = new WebClient())
             {
@@ -369,24 +423,141 @@ static class Updater
             }
             var head = new byte[2];
             using (var f = File.OpenRead(tmp)) f.Read(head, 0, 2);
-            if (head[0] != 'M' || head[1] != 'Z') { Program.Log("Update download wasn't a program, ignored"); return; }
+            if (head[0] != 'M' || head[1] != 'Z') { Program.Log("Update download wasn't a program, ignored"); Set("Update download failed. Will try again later."); return; }
             Program.Log("Updating " + Program.Version.ToString(3) + " -> " + latest);
+            Set("Installing v" + latest + "… the app restarts by itself.");
             Process.Start(tmp, "--tray");
         }
-        catch (Exception e) { Program.Log("Update check failed: " + e.Message); }
+        catch (Exception e) { Program.Log("Update check failed: " + e.Message); Set("Couldn't check for updates (no internet?). Will try again later."); }
+    }
+}
+
+/// <summary>Colours and sizes from the BITS-inspired web UI (indigo, red, amber, sky).</summary>
+static class Ui
+{
+    public static readonly Color Indigo = C(0x1a165a), Indigo2 = C(0x3a35a8), Red = C(0xed1c24), Amber = C(0xf0a413), Sky = C(0x76c2e5),
+        Bg = C(0xf5f6fb), Fg = C(0x1b1a33), Muted = C(0x5d607a), Line = C(0xe2e3ee), OnHero = C(0xc3c6e6),
+        Ok = C(0x1f7a46), OkTint = C(0xe7f4ec), RedTint = C(0xfdecec), RedText = C(0xb3141b), AmberTint = C(0xfdf4e1), SkyTint = C(0xe8f5fb);
+    static Color C(int rgb) { return Color.FromArgb(rgb >> 16, (rgb >> 8) & 255, rgb & 255); }
+
+    static readonly float dpi = GetDpi();
+    static float GetDpi() { using (var g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; }
+    public static int S(float px) { return (int)Math.Round(px * dpi); }
+
+    public static Font Font(float pt, bool bold) { return new Font("Segoe UI", pt, bold ? FontStyle.Bold : FontStyle.Regular); }
+
+    public static Label Text(string text, float pt, bool bold, Color color, int maxWidth)
+    {
+        return new Label { Text = text, Font = Font(pt, bold), ForeColor = color, AutoSize = true, MaximumSize = new Size(maxWidth, 0), Margin = new Padding(0, 0, 0, S(4)) };
+    }
+
+    public static Button Button(string text, bool primary)
+    {
+        var b = new Button
+        {
+            Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, Font = Font(9.75f, true),
+            BackColor = primary ? Indigo2 : Color.White, ForeColor = primary ? Color.White : Indigo2,
+            Padding = new Padding(S(10), S(3), S(10), S(3)), Margin = new Padding(0, S(8), S(8), 0)
+        };
+        b.FlatAppearance.BorderColor = primary ? Indigo2 : Line;
+        b.FlatAppearance.MouseOverBackColor = primary ? Indigo : SkyTint;
+        return b;
+    }
+
+    public static LinkLabel Link(string text)
+    {
+        return new LinkLabel { Text = text, AutoSize = true, LinkColor = Indigo2, ActiveLinkColor = Indigo, LinkBehavior = LinkBehavior.HoverUnderline, Font = Font(9f, true), Margin = new Padding(0, 0, S(16), 0) };
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, int[] ids, uint n, uint flags);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+    /// <summary>The logo embedded in the exe, at the given pixel size.</summary>
+    public static Bitmap Logo(int px)
+    {
+        var h = new IntPtr[1];
+        if (PrivateExtractIcons(Application.ExecutablePath, 0, px, px, h, new int[1], 1, 0) == 0 || h[0] == IntPtr.Zero) return null;
+        using (var ic = Icon.FromHandle(h[0])) { var b = ic.ToBitmap(); DestroyIcon(h[0]); return b; }
+    }
+}
+
+/// <summary>White card with a thin border and a coloured accent bar (top, or left for the status card).</summary>
+class Card : TableLayoutPanel
+{
+    public Color Accent;
+    readonly bool side;
+
+    public Card(int width, Color accent, bool side)
+    {
+        Accent = accent; this.side = side;
+        BackColor = Color.White; ColumnCount = 1; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        MinimumSize = MaximumSize = new Size(width, 0);
+        int bar = Ui.S(4);
+        Padding = side ? new Padding(Ui.S(16) + bar, Ui.S(12), Ui.S(16), Ui.S(10)) : new Padding(Ui.S(16), Ui.S(14) + bar, Ui.S(16), Ui.S(14));
+        DoubleBuffered = true; ResizeRedraw = true;
+    }
+
+    public int InnerWidth { get { return MinimumSize.Width - Padding.Horizontal; } }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using (var p = new Pen(Ui.Line)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        using (var b = new SolidBrush(Accent)) e.Graphics.FillRectangle(b, 0, 0, side ? Ui.S(4) : Width, side ? Height : Ui.S(4));
+    }
+}
+
+/// <summary>Indigo banner: four-colour stripe, logo, eyebrow, two-tone title.</summary>
+class Header : Control
+{
+    readonly Bitmap logo = Ui.Logo(Ui.S(56));
+    readonly Font eyebrow = Ui.Font(7.5f, true), title = Ui.Font(17f, true), sub = Ui.Font(9.5f, false);
+
+    public Header() { DoubleBuffered = true; }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Ui.Indigo);
+        var glow = new Rectangle(Width - Ui.S(190), -Ui.S(130), Ui.S(330), Ui.S(270));
+        using (var path = new GraphicsPath())
+        {
+            path.AddEllipse(glow);
+            using (var pb = new PathGradientBrush(path) { CenterColor = Color.FromArgb(60, Ui.Sky), SurroundColors = new[] { Color.FromArgb(0, Ui.Sky) } })
+                g.FillEllipse(pb, glow);
+        }
+        var stripe = new[] { Ui.Red, Ui.Amber, Ui.Sky, Ui.Indigo2 };
+        for (int i = 0; i < 4; i++)
+            using (var b = new SolidBrush(stripe[i])) g.FillRectangle(b, i * Width / 4, 0, (i + 1) * Width / 4 - i * Width / 4, Ui.S(5));
+
+        int x = Ui.S(20);
+        if (logo != null) g.DrawImage(logo, x, (Height - logo.Height) / 2 + Ui.S(2));
+        x += Ui.S(56 + 16);
+        var flags = TextFormatFlags.NoPadding;
+        TextRenderer.DrawText(g, "BITS HYDERABAD  ·  CAMPUS WI-FI", eyebrow, new Point(x, Ui.S(24)), Ui.Amber, flags);
+        TextRenderer.DrawText(g, "Wi-Fi", title, new Point(x, Ui.S(40)), Color.White, flags);
+        int w = TextRenderer.MeasureText(g, "Wi-Fi", title, Size.Empty, flags).Width + Ui.S(7);
+        TextRenderer.DrawText(g, "Autologin", title, new Point(x + w, Ui.S(40)), Ui.Sky, flags);
+        TextRenderer.DrawText(g, "Set it up once. You stay logged in.", sub, new Point(x, Ui.S(80)), Ui.OnHero, flags);
     }
 }
 
 class MainForm : Form
 {
+    class Row { public string User, Badge; public Color BadgeColor; public override string ToString() { return User; } }
+
     readonly NotifyIcon tray = new NotifyIcon();
     readonly TextBox userBox = new TextBox(), passBox = new TextBox();
-    readonly Label statusLbl = new Label();
+    readonly Label statusLbl, listHint, updateLbl;
+    readonly Card statusCard;
     readonly ListBox list = new ListBox();
+    readonly Font badgeFont = Ui.Font(7.5f, true), numFont = Ui.Font(8f, true);
     readonly System.Threading.Timer timer;
     readonly object gate = new object();
     readonly Dictionary<string, DateTime> badUntil = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-    bool showOnStart, loggedIn, quitting, hintShown;
+    bool showOnStart, loggedIn, quitting, hintShown, noneLogged;
     bool? wasOnline;
     DateTime lastLive = DateTime.MinValue, retryAfter = DateTime.MinValue, nextUpdate = DateTime.Now.AddMinutes(2);
     string lastError, current;   // current = account the active session belongs to
@@ -396,75 +567,93 @@ class MainForm : Form
     {
         this.showOnStart = showOnStart;
         Text = Program.AppName + " v" + Program.Version.ToString(3);
-        Font = new Font("Segoe UI", 10f);
-        AutoScaleMode = AutoScaleMode.Font;
+        Font = Ui.Font(9.75f, false);
+        AutoScaleMode = AutoScaleMode.None;   // sizes are scaled by hand with Ui.S
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(18);
-        BackColor = Color.White;
+        BackColor = Ui.Bg;
+        ForeColor = Ui.Fg;
 
-        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
+        int W = Ui.S(480), pad = Ui.S(18), inner = W - 2 * pad;
+        var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Padding = new Padding(0, 0, 0, Ui.S(16)) };
+        Controls.Add(col);
+        col.Controls.Add(new Header { Size = new Size(W, Ui.S(112)), Margin = Padding.Empty });
+        var cardMargin = new Padding(pad, Ui.S(14), pad, 0);
 
-        var title = new Label { Text = "BITS Wi-Fi Autologin", Font = new Font("Segoe UI Semibold", 14f), AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
-        var sub = new Label { Text = "Add your Wi-Fi logins once. They're saved on this PC and you'll be\nlogged in automatically whenever you're on BITS Wi-Fi.", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(0, 0, 0, 12) };
-        grid.Controls.Add(title, 0, 0); grid.SetColumnSpan(title, 2);
-        grid.Controls.Add(sub, 0, 1); grid.SetColumnSpan(sub, 2);
+        // Status
+        statusCard = new Card(inner, Ui.Sky, true) { Margin = cardMargin };
+        statusLbl = Ui.Text("", 10f, true, Ui.Fg, statusCard.InnerWidth);
+        statusCard.Controls.Add(statusLbl);
+        col.Controls.Add(statusCard);
 
-        var listHdr = new Label { Text = "Saved logins (tried top to bottom; if one fails, the next is used)", AutoSize = true, Font = new Font("Segoe UI Semibold", 10f) };
-        grid.Controls.Add(listHdr, 0, 2); grid.SetColumnSpan(listHdr, 2);
-        list.Dock = DockStyle.Fill;
-        list.Height = 110;
+        // Saved logins
+        var logins = new Card(inner, Ui.Indigo2, false) { Margin = cardMargin };
+        logins.Controls.Add(Ui.Text("Saved logins", 11f, true, Ui.Fg, logins.InnerWidth));
+        listHint = Ui.Text("", 9f, false, Ui.Muted, logins.InnerWidth);
+        logins.Controls.Add(listHint);
+        list.DrawMode = DrawMode.OwnerDrawFixed;
+        list.ItemHeight = Ui.S(32);
+        list.BorderStyle = BorderStyle.None;
         list.IntegralHeight = false;
-        grid.Controls.Add(list, 0, 3); grid.SetColumnSpan(list, 2);
-        var listBtns = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 4, 0, 12) };
-        var up = new Button { Text = "Move up", AutoSize = true };
-        var remove = new Button { Text = "Remove", AutoSize = true };
+        list.Size = new Size(logins.InnerWidth, list.ItemHeight * 4);
+        list.Margin = new Padding(0, Ui.S(6), 0, 0);
+        list.DrawItem += DrawRow;
+        logins.Controls.Add(list);
+        var listBtns = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+        var up = Ui.Button("Move up", false);
+        var remove = Ui.Button("Remove", false);
         up.Click += delegate { MoveUpClicked(); };
         remove.Click += delegate { RemoveClicked(); };
         listBtns.Controls.Add(up); listBtns.Controls.Add(remove);
-        grid.Controls.Add(listBtns, 0, 4); grid.SetColumnSpan(listBtns, 2);
+        logins.Controls.Add(listBtns);
+        col.Controls.Add(logins);
 
-        var addHdr = new Label { Text = "Add a login", AutoSize = true, Font = new Font("Segoe UI Semibold", 10f) };
-        grid.Controls.Add(addHdr, 0, 5); grid.SetColumnSpan(addHdr, 2);
-        grid.Controls.Add(new Label { Text = "Username", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 6);
-        userBox.Dock = DockStyle.Fill;
-        grid.Controls.Add(userBox, 1, 6);
-        grid.Controls.Add(new Label { Text = "Password", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 7);
+        // Add a login
+        var add = new Card(inner, Ui.Amber, false) { Margin = cardMargin };
+        add.Controls.Add(Ui.Text("Add a login", 11f, true, Ui.Fg, add.InnerWidth));
+        add.Controls.Add(Ui.Text("Your Wi-Fi username and password, as on the CCIT login page.", 9f, false, Ui.Muted, add.InnerWidth));
+        var form = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Margin = new Padding(0, Ui.S(6), 0, 0) };
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Ui.S(90)));
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, add.InnerWidth - Ui.S(90)));
+        foreach (var tb in new[] { userBox, passBox }) { tb.Dock = DockStyle.Fill; tb.BorderStyle = BorderStyle.FixedSingle; tb.Margin = new Padding(0, Ui.S(3), 0, Ui.S(3)); }
+        form.Controls.Add(new Label { Text = "Username", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Muted }, 0, 0);
+        form.Controls.Add(userBox, 1, 0);
+        form.Controls.Add(new Label { Text = "Password", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Muted }, 0, 1);
         passBox.UseSystemPasswordChar = true;
-        passBox.Dock = DockStyle.Fill;
-        grid.Controls.Add(passBox, 1, 7);
-
-        var showPass = new CheckBox { Text = "Show password", AutoSize = true };
+        form.Controls.Add(passBox, 1, 1);
+        var showPass = new CheckBox { Text = "Show password", AutoSize = true, ForeColor = Ui.Muted, Margin = new Padding(0, Ui.S(2), 0, 0) };
         showPass.CheckedChanged += delegate { passBox.UseSystemPasswordChar = !showPass.Checked; };
-        grid.Controls.Add(showPass, 1, 8);
-
-        var save = new Button { Text = "Add && Log in", AutoSize = true, Padding = new Padding(10, 3, 10, 3), Margin = new Padding(3, 10, 3, 10), BackColor = Color.FromArgb(46, 125, 50), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-        save.FlatAppearance.BorderSize = 0;
+        form.Controls.Add(showPass, 1, 2);
+        var save = Ui.Button("Add && log in", true);
         save.Click += delegate { AddClicked(); };
         AcceptButton = save;
-        grid.Controls.Add(save, 1, 9);
+        form.Controls.Add(save, 1, 3);
+        add.Controls.Add(form);
+        col.Controls.Add(add);
 
-        statusLbl.AutoSize = true;
-        statusLbl.MaximumSize = new Size(380, 0);
-        statusLbl.Margin = new Padding(0, 4, 0, 10);
-        grid.Controls.Add(statusLbl, 0, 10); grid.SetColumnSpan(statusLbl, 2);
-
-        var foot = new Label { Text = "You can close this window; it keeps running in the background\n(Wi-Fi icon near the clock). Open \"BITS Autologin\" from Start to come back.", AutoSize = true, ForeColor = Color.DimGray };
-        grid.Controls.Add(foot, 0, 11); grid.SetColumnSpan(foot, 2);
-
-        var uninstall = new LinkLabel { Text = "Uninstall", AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+        // Footer: version + updates, uninstall
+        var foot = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(pad, Ui.S(14), pad, 0) };
+        updateLbl = Ui.Text("", 9f, false, Ui.Muted, inner);
+        foot.Controls.Add(updateLbl);
+        var links = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, Ui.S(2), 0, Ui.S(8)) };
+        var check = Ui.Link("Check for updates");
+        check.LinkClicked += delegate { ThreadPool.QueueUserWorkItem(delegate { Updater.Run(); }); };
+        var uninstall = Ui.Link("Uninstall");
         uninstall.LinkClicked += delegate { UninstallClicked(); };
-        grid.Controls.Add(uninstall, 0, 12);
-        Controls.Add(grid);
+        links.Controls.Add(check); links.Controls.Add(uninstall);
+        foot.Controls.Add(links);
+        foot.Controls.Add(Ui.Text("You can close this window. It keeps running in the background (Wi-Fi icon near the clock); open \"BITS Autologin\" from Start to come back.", 8.5f, false, Ui.Muted, inner));
+        col.Controls.Add(foot);
+        Updater.Changed += delegate { if (IsHandleCreated) BeginInvoke((Action)ShowUpdateState); };
+        ShowUpdateState();
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, delegate { ShowWindow(); });
         menu.Items.Add("Log in now", null, delegate { CheckSoon(true); });
+        menu.Items.Add("Check for updates", null, delegate { ThreadPool.QueueUserWorkItem(delegate { Updater.Run(); }); });
         menu.Items.Add("Uninstall", null, delegate { UninstallClicked(); });
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { ShowWindow(); };
@@ -472,12 +661,41 @@ class MainForm : Form
 
         bool none = Config.LoadAll().Count == 0;
         RefreshList();
-        SetStatus(none ? Status.Idle : Status.Working, none ? "Add at least one username and password." : "Checking connection…");
+        SetStatus(none ? Status.Idle : Status.Working, none ? "Add at least one username and password below." : "Checking connection…");
+        if (Updater.UpdatedFrom != null)
+            tray.ShowBalloonTip(5000, Program.AppName, "Updated to v" + Program.Version.ToString(3) + ". Your saved logins are kept.", ToolTipIcon.Info);
 
         timer = new System.Threading.Timer(delegate { Check(); }, null, 1000, TickMs);
         // React within seconds to Wi-Fi connect / wake from sleep instead of waiting for the next tick.
         NetworkChange.NetworkAddressChanged += delegate { CheckSoon(false); };
         SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.Resume) CheckSoon(false); };
+    }
+
+    void ShowUpdateState()
+    {
+        var v = "Version " + Program.Version.ToString(3);
+        if (Updater.UpdatedFrom != null) v += "  ·  just updated from v" + Updater.UpdatedFrom;
+        updateLbl.Text = Updater.State.Length > 0 ? v + "\n" + Updater.State : v;
+    }
+
+    void DrawRow(object sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;
+        var row = (Row)list.Items[e.Index];
+        var g = e.Graphics;
+        var r = e.Bounds;
+        using (var bg = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? Ui.SkyTint : Color.White)) g.FillRectangle(bg, r);
+        using (var p = new Pen(Ui.Line)) g.DrawLine(p, r.Left, r.Bottom - 1, r.Right, r.Bottom - 1);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int d = Ui.S(22);
+        var dot = new Rectangle(r.Left + Ui.S(4), r.Top + (r.Height - d) / 2, d, d);
+        using (var b = new SolidBrush(Ui.Indigo)) g.FillEllipse(b, dot);
+        var center = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+        TextRenderer.DrawText(g, (e.Index + 1).ToString(), numFont, dot, Color.White, center);
+        var text = new Rectangle(dot.Right + Ui.S(10), r.Top, r.Right - dot.Right - Ui.S(18), r.Height);
+        TextRenderer.DrawText(g, row.User, Font, text, Ui.Fg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (row.Badge != null)
+            TextRenderer.DrawText(g, row.Badge, badgeFont, text, row.BadgeColor, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
     }
 
     protected override void SetVisibleCore(bool value)
@@ -509,8 +727,15 @@ class MainForm : Form
         int sel = list.SelectedIndex;
         list.Items.Clear();
         foreach (var c in Config.LoadAll())
-            list.Items.Add(c.User + (loggedIn && c.User == current ? "   ✓ in use" : IsBad(c.User) ? "   ✗ wrong password, skipped" : ""));
+        {
+            var row = new Row { User = c.User };
+            if (c.Pass == null) { row.Badge = "CAN'T READ · ADD AGAIN"; row.BadgeColor = Ui.RedText; }
+            else if (loggedIn && c.User == current) { row.Badge = "✓ IN USE"; row.BadgeColor = Ui.Ok; }
+            else if (IsBad(c.User)) { row.Badge = "✗ WRONG PASSWORD"; row.BadgeColor = Ui.RedText; }
+            list.Items.Add(row);
+        }
         if (list.Items.Count > 0) list.SelectedIndex = Math.Max(0, Math.Min(sel, list.Items.Count - 1));
+        listHint.Text = list.Items.Count == 0 ? "No logins yet. Add one below." : "Tried top to bottom. If one fails, the next one is used.";
     }
 
     void AddClicked()
@@ -521,7 +746,7 @@ class MainForm : Form
         {
             var all = Config.LoadAll();
             var existing = all.FindIndex(c => string.Equals(c.User, u, StringComparison.OrdinalIgnoreCase));
-            if (existing >= 0) all[existing].Pass = passBox.Text;   // same username again = update its password
+            if (existing >= 0) { all[existing].Pass = passBox.Text; all[existing].Raw = null; }   // same username again = update its password
             else all.Add(new Config { User = u, Pass = passBox.Text });
             Config.SaveAll(all);
             badUntil.Remove(u);
@@ -573,8 +798,13 @@ class MainForm : Form
 
     void CheckLocked()
     {
-        var accounts = Config.LoadAll();
-        if (accounts.Count == 0) return;
+        var accounts = Config.LoadAll().Where(c => c.Pass != null).ToList();
+        if (accounts.Count == 0)
+        {
+            if (!noneLogged) { noneLogged = true; Program.Log("No usable saved logins (config.txt exists: " + File.Exists(Program.ConfigFile) + ")"); }
+            return;
+        }
+        noneLogged = false;
 
         bool online = Portal.InternetOk();
         if (online != wasOnline) { wasOnline = online; Program.Log(online ? "Internet OK" : "Internet down"); }
@@ -635,7 +865,10 @@ class MainForm : Form
         if (InvokeRequired) { BeginInvoke((Action)(() => SetStatus(s, text))); return; }
         if (statusLbl.Text == text && tray.Icon != null) return;   // ticks every 10 s; skip redundant redraws
         statusLbl.Text = text;
-        statusLbl.ForeColor = s == Status.Ok ? Color.FromArgb(46, 125, 50) : s == Status.Error ? Color.Firebrick : Color.DimGray;
+        statusLbl.ForeColor = s == Status.Ok ? Ui.Ok : s == Status.Error ? Ui.RedText : Ui.Fg;
+        statusCard.Accent = s == Status.Ok ? Ui.Ok : s == Status.Error ? Ui.Red : s == Status.Working ? Ui.Amber : Ui.Sky;
+        statusCard.BackColor = s == Status.Ok ? Ui.OkTint : s == Status.Error ? Ui.RedTint : s == Status.Working ? Ui.AmberTint : Ui.SkyTint;
+        statusCard.Invalidate();
         var tip = Program.AppName + ": " + text.Split('\n')[0];
         tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         var old = tray.Icon;
