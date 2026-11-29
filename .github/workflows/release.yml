@@ -1,0 +1,66 @@
+# Builds BITS-Autologin.exe from source on a GitHub-hosted runner, signs it via SignPath (once the
+# SignPath secrets are set up), and publishes it as a GitHub release when a tag like v1.2.0 is pushed.
+# Run it by hand (Actions tab -> Release -> Run workflow) to just build and test, without releasing.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: cmd
+        run: build.cmd
+
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $v = (Get-Item BITS-Autologin.exe).VersionInfo.FileVersion   # e.g. 1.2.0.0
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          if ($v -notlike "$tag*") { throw "Tag v$tag doesn't match AssemblyVersion $v in BITSAutologin.cs" }
+
+      - name: Upload unsigned build
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: BITS-Autologin
+          path: BITS-Autologin.exe
+
+      - name: Sign with SignPath
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Use signed exe
+        if: env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: Copy-Item signed\BITS-Autologin.exe BITS-Autologin.exe -Force
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" BITS-Autologin.exe --title "${{ github.ref_name }}" `
+            --notes "Download **BITS-Autologin.exe**, double-click, add your Wi-Fi login. Installed copies update themselves within a day."

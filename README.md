@@ -39,6 +39,8 @@ Open the app and click **Uninstall**. This removes the app, its startup entries 
 
 No tools needed beyond Windows: run `build.cmd`. It compiles `BITSAutologin.cs` with the C# compiler built into Windows (.NET Framework 4.x) into `BITS-Autologin.exe`.
 
+Official releases are built from this source by GitHub Actions ([release.yml](.github/workflows/release.yml)), never on a personal PC. To release: bump `AssemblyVersion` in `BITSAutologin.cs`, then push a tag like `v1.2.0`. See the [code signing policy](CODE_SIGNING_POLICY.md).
+
 To test without touching the real portal, run the fake portal in `test/fake-portal.ps1` and start the exe with `BITS_AUTOLOGIN_TEST=1`, `BITS_AUTOLOGIN_PORTAL=http://localhost:8099` and `BITS_AUTOLOGIN_PROBE=http://localhost:8099/probe`.
 
 Files the app uses: `%LOCALAPPDATA%\Programs\BITS Autologin\` (app), `%APPDATA%\BITS Autologin\` (encrypted logins, `log.txt`).
