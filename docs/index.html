@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BITS Wi-Fi Autologin</title>
+<meta name="description" content="Never type your BITS Hyderabad Wi-Fi login again. Free app for Windows and Android that logs you in to the campus Wi-Fi automatically.">
+<link rel="icon" href="img/logo.png">
+<meta property="og:title" content="BITS Wi-Fi Autologin">
+<meta property="og:description" content="Never type your BITS Hyderabad Wi-Fi login again. Free for Windows and Android.">
+<meta property="og:image" content="https://sam4rth.github.io/bits-wifi-autologin/img/logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Same system as the Feedback Autofill site: indigo masthead under the crest's four-colour stripe, four fact cards on its edge, white step cards below. */
+  :root {
+    --indigo: #1a165a; --indigo-2: #3a35a8; --red: #ed1c24; --amber: #f0a413; --sky: #76c2e5;
+    --bg: #f5f6fb; --surface: #ffffff; --fg: #1b1a33; --muted: #5d607a; --line: #e2e3ee;
+    --hero: var(--indigo); --hero-glow: rgba(118, 194, 229, .22); --on-hero: #ffffff; --on-hero-muted: #c3c6e6;
+    --heading: var(--indigo); --badge: var(--indigo); --on-badge: #ffffff;
+    --code-bg: #eef0f8; --ok: #1f7a46; --go: #1f7a46; --amber-tint: #fdf4e1; --sky-tint: #e8f5fb;
+    --sans: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #0c0b22; --surface: #16153a; --fg: #e9e9f5; --muted: #a6a8c6; --line: #2a2858;
+    --hero: #15124a; --hero-glow: rgba(118, 194, 229, .16); --on-hero: #ffffff; --on-hero-muted: #c3c6e6;
+    --heading: #ffffff; --badge: var(--sky); --on-badge: #0c0b22; --indigo-2: #7f7ae0;
+    --code-bg: #221f4d; --ok: #5cc48a; --amber-tint: #2b2420; --sky-tint: #142a3d; color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #0c0b22; --surface: #16153a; --fg: #e9e9f5; --muted: #a6a8c6; --line: #2a2858;
+    --hero: #15124a; --hero-glow: rgba(118, 194, 229, .16); --on-hero: #ffffff; --on-hero-muted: #c3c6e6;
+    --heading: #ffffff; --badge: var(--sky); --on-badge: #0c0b22; --indigo-2: #7f7ae0;
+    --code-bg: #221f4d; --ok: #5cc48a; --amber-tint: #2b2420; --sky-tint: #142a3d; color-scheme: dark }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.65 var(--sans); overflow-x: hidden; }
+  img { max-width: 100%; height: auto; display: block; }
+  .gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .inner { max-width: 880px; margin: 0 auto; }
+  .stripe { height: 5px; background: linear-gradient(90deg, var(--red) 0 25%, var(--amber) 25% 50%, var(--sky) 50% 75%, var(--indigo-2) 75% 100%); }
+
+  .hero { background: radial-gradient(120% 90% at 85% 0%, var(--hero-glow), transparent 60%), var(--hero); color: var(--on-hero); }
+  .hero .inner { padding-block: 44px 104px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 32px; align-items: center; }
+  .hero-text { display: grid; gap: 16px; }
+  .hero-logo { width: 148px; height: 148px; filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .35)); }
+  .eyebrow { font-size: .78rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--amber); }
+  h1 { margin: 0; font-size: clamp(2.1rem, 6vw, 3.2rem); line-height: 1.06; font-weight: 800; letter-spacing: -.015em; text-wrap: balance; }
+  h1 span { color: var(--sky); }
+  .hero p { margin: 0; color: var(--on-hero-muted); font-size: 1.08rem; max-width: 56ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; font: 700 1rem var(--sans); text-decoration: none; padding: 12px 22px; border-radius: 10px; line-height: 1.2; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn small { display: block; font-weight: 600; font-size: .78rem; opacity: .85; }
+  .btn-go { background: var(--go); color: #fff; box-shadow: 0 6px 18px rgba(31, 122, 70, .4); }
+  .btn-ghost { color: var(--on-hero); border: 1px solid var(--sky); }
+  .btn:hover { filter: brightness(1.1); }
+  .latest { font-size: .85rem; color: var(--on-hero-muted); }
+  .latest:empty { display: none; }
+  @media (max-width: 640px) {
+    .hero .inner { grid-template-columns: minmax(0, 1fr); padding-block: 32px 96px; }
+    .hero-logo { width: 84px; height: 84px; order: -1; }
+    .btn { flex: 1 1 100%; justify-content: center; }
+  }
+
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: -64px; position: relative; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 10px;
+    padding: 16px 16px 14px; box-shadow: 0 12px 30px rgba(26, 22, 90, .14); }
+  .stat b { display: block; font-size: 1.25rem; font-weight: 800; color: var(--heading); }
+  .stat span { font-size: .86rem; color: var(--muted); line-height: 1.4; display: block; }
+  .c-indigo { --c: var(--indigo-2); } .c-red { --c: var(--red); } .c-amber { --c: var(--amber); } .c-sky { --c: var(--sky); }
+  @media (max-width: 680px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  main .inner { display: grid; gap: 48px; padding-block: 40px 60px; }
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  h2 { margin: 0; font-size: 1.5rem; font-weight: 800; color: var(--heading); text-wrap: balance; display: flex; align-items: center; gap: 10px; }
+  h2 svg { width: 26px; height: 26px; flex: none; }
+  h3 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+  p { margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: grid; gap: 16px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 30px; counter-reset: step; }
+  .steps > li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; align-items: start; counter-increment: step; }
+  .steps > li::before { content: counter(step); width: 30px; height: 30px; border-radius: 50%; background: var(--badge); color: var(--on-badge);
+    font-weight: 700; font-size: .9rem; display: grid; place-items: center; margin-top: 1px; }
+  .step { display: grid; gap: 12px; }
+  .step-media { display: grid; grid-template-columns: minmax(0, 1fr) var(--mw, 340px); gap: 24px; align-items: start; }
+  .step-media:has(.phone) { --mw: 230px; }
+  .step-media > div { display: grid; gap: 10px; }
+  @media (max-width: 640px) { .step-media { grid-template-columns: minmax(0, 1fr); } }
+  .shot { margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 12px 30px rgba(26, 22, 90, .14); background: var(--surface); }
+  .shot.win { width: 100%; max-width: 340px; }
+  .shot.phone { width: 100%; max-width: 230px; border-radius: 22px; border: 6px solid #111; }
+  .shots { display: flex; flex-wrap: wrap; gap: 16px; }
+  figcaption { font-size: .8rem; color: var(--muted); padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); }
+  .shot.phone figcaption { border-top: 0; }
+  code, kbd { font-family: var(--mono); font-size: .85em; background: var(--code-bg); padding: 2px 6px; border-radius: 4px; }
+  .note { font-size: .92rem; color: var(--muted); }
+  .note a, .warn a, .tip a, footer a, .faq a { color: inherit; font-weight: 700; }
+  .warn { border-radius: 10px; padding: 14px 18px; background: var(--amber-tint); border: 1px solid var(--amber); font-size: .95rem; }
+  .tip { border-radius: 10px; padding: 14px 16px; background: var(--sky-tint); font-size: .95rem; }
+  .dl { display: inline-flex; align-items: center; gap: 8px; justify-self: start; background: var(--go); color: #fff; font-weight: 700; text-decoration: none;
+    padding: 10px 18px; border-radius: 8px; box-shadow: 0 4px 12px rgba(31, 122, 70, .28); }
+  .dl svg { width: 18px; height: 18px; }
+  .dl:hover { filter: brightness(1.08); }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+  /* SmartScreen and Play Protect look-alikes, drawn here so the page shows what to expect */
+  .mock { width: 100%; max-width: 340px; border-radius: 8px; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; box-shadow: 0 12px 30px rgba(26, 22, 90, .2); }
+  .ss { background: #0f5ea8; color: #fff; padding: 18px 18px 14px; display: grid; gap: 10px; font-size: .82rem; line-height: 1.45; }
+  .ss b { font-size: 1.25rem; font-weight: 600; }
+  .ss u { font-weight: 600; text-decoration-thickness: 1px; }
+  .ss .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  .ss .row span { border: 1px solid #fff; padding: 4px 14px; font-size: .8rem; }
+  .ss .row .hl { outline: 3px solid var(--amber); outline-offset: 2px; }
+  .ss .hl-text { outline: 3px solid var(--amber); outline-offset: 2px; border-radius: 2px; }
+  .pp { background: #f2f0f7; color: #1d1b20; padding: 20px; display: grid; gap: 10px; font-size: .85rem; border-radius: 22px; font-family: Roboto, system-ui, sans-serif; }
+  .pp b { font-size: 1.05rem; font-weight: 500; }
+  .pp .row { display: flex; justify-content: flex-end; gap: 18px; color: #4f4a8c; font-weight: 600; }
+  .pp .hl { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 4px; }
+
+  .tray { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+  .tray span { display: inline-flex; align-items: center; gap: 8px; font-size: .92rem; }
+  .tray img { width: 24px; height: 24px; background: #202020; border-radius: 6px; padding: 2px; }
+
+  .faq { display: grid; gap: 10px; }
+  details { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  details summary { cursor: pointer; font-weight: 700; }
+  details p { margin-top: 8px; color: var(--muted); }
+  .privacy { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .privacy li { padding-left: 26px; position: relative; }
+  .privacy li::before { content: ""; position: absolute; left: 4px; top: .55em; width: 10px; height: 10px; border-radius: 50%; background: var(--sky); }
+
+  footer { font-size: .85rem; color: var(--muted); }
+  footer .inner { padding-block: 20px 28px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zm8.5-1.25L21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zm8.5 0H21V21l-9.5-1.3z"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path fill="currentColor" d="M7.2 4.3 5.9 2.1a.4.4 0 0 1 .7-.4l1.3 2.3A9 9 0 0 1 12 3.2a9 9 0 0 1 4.1.8l1.3-2.3a.4.4 0 1 1 .7.4l-1.3 2.2A8 8 0 0 1 20.5 11h-17a8 8 0 0 1 3.7-6.7M8.2 8.2a1 1 0 1 0 0-2 1 1 0 0 0 0 2m7.6 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2M3.5 12h17v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+</svg>
+
+<div class="stripe"></div>
+<header class="hero gutter">
+  <div class="inner">
+    <div class="hero-text">
+      <div class="eyebrow">BITS Hyderabad · Campus Wi-Fi</div>
+      <h1>Wi-Fi <span>Autologin</span></h1>
+      <p>Never type your Wi-Fi login again. Add it once and this free app logs you in to the campus Wi-Fi every time you connect, and logs you straight back in when the portal kicks you out.</p>
+      <div class="actions" id="actions">
+        <a class="btn btn-go" id="dl-win" href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.exe">
+          <svg><use href="#i-win"/></svg><span>Download for Windows<small>Windows 10 / 11 · .exe</small></span></a>
+        <a class="btn btn-ghost" id="dl-android" href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.apk">
+          <svg><use href="#i-android"/></svg><span>Download for Android<small>Android 7 and newer · .apk</small></span></a>
+      </div>
+      <div class="latest" id="latest"></div>
+    </div>
+    <img class="hero-logo" src="img/logo.png" width="148" height="148" alt="">
+  </div>
+</header>
+
+<div class="gutter"><div class="inner stats">
+  <div class="stat c-indigo"><b>Automatic</b><span>logs in as soon as you join BITS Wi-Fi</span></div>
+  <div class="stat c-red"><b>~10 s</b><span>to log you back in after a logout</span></div>
+  <div class="stat c-amber"><b>Many logins</b><span>if one fails or is full, the next is used</span></div>
+  <div class="stat c-sky"><b>Free</b><span>open source, updates itself</span></div>
+</div></div>
+
+<main class="gutter">
+  <div class="inner">
+    <p class="warn"><b>Download not working on campus Wi-Fi?</b> The campus network sometimes cuts off downloads from GitHub. Switch to mobile data (or a hotspot) for the download, then go back to Wi-Fi.</p>
+
+    <section id="windows">
+      <h2><svg><use href="#i-win"/></svg>Windows laptop</h2>
+      <div class="card">
+        <ol class="steps">
+          <li><div class="step">
+            <h3>Download the app</h3>
+            <a class="dl" href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.exe"><svg><use href="#i-down"/></svg>BITS-Autologin.exe</a>
+            <p class="note">It's one small file. Nothing else to install.</p>
+          </div></li>
+          <li><div class="step step-media">
+            <div>
+              <h3>Open it, and get past the blue warning</h3>
+              <p>Double-click the downloaded file. Windows may show <b>"Windows protected your PC"</b>. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+              <p class="note">This warning appears for any app that isn't signed by a big company. The app is open source and built on GitHub from the <a href="https://github.com/sam4rth/bits-wifi-autologin">public code</a>.</p>
+            </div>
+            <div class="mock" role="img" aria-label="Illustration of the Windows SmartScreen dialog: click More info, then Run anyway">
+              <div class="ss">
+                <b>Windows protected your PC</b>
+                <span>Microsoft Defender SmartScreen prevented an unrecognised app from starting. Running this app might put your PC at risk.</span>
+                <u class="hl-text">More info</u>
+                <span>App: BITS-Autologin.exe<br>Publisher: Unknown publisher</span>
+                <div class="row"><span class="hl">Run anyway</span><span>Don't run</span></div>
+              </div>
+            </div>
+          </div></li>
+          <li><div class="step step-media">
+            <div>
+              <h3>Add your Wi-Fi login</h3>
+              <p>Type the username and password you use on the campus login page, then click <b>Add &amp; log in</b>.</p>
+              <p>Have more than one login? Add them all. They're tried top to bottom, so if one is wrong or already in use on too many devices, the next one is used.</p>
+            </div>
+            <figure class="shot win"><img src="img/win-first-run.png" width="602" height="999" alt="BITS Autologin window on first start, with empty Username and Password fields" loading="lazy"><figcaption>First start</figcaption></figure>
+          </div></li>
+          <li><div class="step step-media">
+            <div>
+              <h3>Done. Close the window.</h3>
+              <p>The card turns green with <b>Logged in as …</b>. Close the window; the app keeps running near the clock, starts with Windows and updates itself.</p>
+              <p>The Wi-Fi icon near the clock (it may be under <b>^</b>) shows what it's doing:</p>
+              <div class="tray">
+                <span><img src="img/tray-ok.png" alt="">Logged in</span>
+                <span><img src="img/tray-working.png" alt="">Logging in</span>
+                <span><img src="img/tray-error.png" alt="">Login failed</span>
+                <span><img src="img/tray-idle.png" alt="">Not on BITS Wi-Fi</span>
+              </div>
+              <p class="note">Double-click that icon, or open <b>BITS Autologin</b> from Start, to add or remove logins. The bottom of the window shows the version and has <b>Check for updates</b>.</p>
+            </div>
+            <figure class="shot win"><img src="img/win-logged-in.png" width="602" height="999" alt="BITS Autologin window showing Logged in, two saved logins: one marked wrong password, one in use" loading="lazy"><figcaption>Logged in, with two saved logins</figcaption></figure>
+          </div></li>
+        </ol>
+      </div>
+      <p class="tip"><b>Windows says "No internet, action needed"?</b> Ignore it. The campus network blocks the site Windows uses to check, so that message shows even when you're online. If pages load, you're fine.</p>
+    </section>
+
+    <section id="android">
+      <h2><svg><use href="#i-android"/></svg>Android phone</h2>
+      <div class="card">
+        <ol class="steps">
+          <li><div class="step step-media">
+            <div>
+              <h3>Download and install</h3>
+              <a class="dl" href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.apk"><svg><use href="#i-down"/></svg>BITS-Autologin.apk</a>
+              <p>Open the downloaded file. If the phone asks, allow installing apps from your browser (or Files app), then tap <b>Install</b>.</p>
+              <p>If Play Protect says the app is unknown, tap <b>More details → Install anyway</b>. It warns about every app that doesn't come from the Play Store.</p>
+            </div>
+            <div class="mock" role="img" aria-label="Illustration of the Play Protect warning: tap More details, then Install anyway">
+              <div class="pp">
+                <b>Unsafe app blocked</b>
+                <span>Play Protect doesn't recognise this app's developer. Apps from unknown developers can sometimes be unsafe.</span>
+                <span class="hl" style="justify-self:start;font-weight:600;color:#4f4a8c">More details ▾</span>
+                <div class="row"><span class="hl">Install anyway</span><span>OK</span></div>
+              </div>
+            </div>
+          </div></li>
+          <li><div class="step step-media">
+            <div>
+              <h3>Allow notifications</h3>
+              <p>Open <b>BITS Autologin</b> and tap <b>Allow</b>. A quiet notification shows it's running, and tells you when an update is ready.</p>
+            </div>
+            <figure class="shot phone"><img src="img/and-notif.png" width="540" height="1200" alt="Android asking to allow BITS Autologin to send notifications" loading="lazy"></figure>
+          </div></li>
+          <li><div class="step step-media">
+            <div>
+              <h3>Add your Wi-Fi login</h3>
+              <p>Type your username and password and tap <b>Add &amp; log in</b>. Add more logins if you have them. The card turns green when you're in.</p>
+            </div>
+            <figure class="shot phone"><img src="img/and-logged-in.png" width="540" height="1200" alt="BITS Autologin on Android showing Logged in, with two saved logins" loading="lazy"></figure>
+          </div></li>
+          <li><div class="step step-media">
+            <div>
+              <h3>Let it run in the background</h3>
+              <p>Tap <b>Allow it to run in the background</b>, then <b>Allow</b>. Without this, the phone may put the app to sleep and you'd have to log in yourself again.</p>
+              <p class="warn">On <b>Xiaomi, Realme, OnePlus, Oppo and Vivo</b>, also turn on <b>Autostart</b> for BITS Autologin in the phone's Settings (search for "Autostart").</p>
+            </div>
+            <figure class="shot phone"><img src="img/and-battery.png" width="540" height="1200" alt="Android asking: Let app always run in background? with Deny and Allow" loading="lazy"></figure>
+          </div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <h2>Your password stays with you</h2>
+      <div class="card">
+        <ul class="privacy">
+          <li>Saved only on your own laptop or phone, encrypted so only your account on that device can read it.</li>
+          <li>Sent only to the campus login page, and only on campus network addresses, never to a public Wi-Fi pretending to be BITS.</li>
+          <li>The only other traffic is a tiny "am I online?" check and a once-a-day look at GitHub for updates.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Questions</h2>
+      <div class="faq">
+        <details><summary>How do updates work?</summary><p>The app checks GitHub once a day. On Windows it updates itself and keeps your logins; the window shows "just updated from …" afterwards. On Android you get a notification: tap it to download the update and install it over the old one. Your logins are kept.</p></details>
+        <details><summary>I got logged out. Will it notice?</summary><p>Yes. It checks every few seconds while you're on BITS Wi-Fi and logs you back in, usually within about 10 seconds. It also logs in right after waking from sleep or switching networks.</p></details>
+        <details><summary>One of my logins stopped working.</summary><p>A login rejected for a wrong password is marked <b>Wrong password</b> and skipped for a day while the next one is used. To fix it, add the same username again with the right password.</p></details>
+        <details><summary>How do I remove it?</summary><p>Windows: open the app and click <b>Uninstall</b> at the bottom. That removes the app, its startup entry and your saved logins. Android: uninstall it like any other app.</p></details>
+        <details><summary>Is this official?</summary><p>No. It's an unofficial student project, not affiliated with BITS Pilani or CCIT. It does exactly what you'd do on the login page, just automatically. The code is on <a href="https://github.com/sam4rth/bits-wifi-autologin">GitHub</a>.</p></details>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="gutter">
+  <div class="inner">
+    <span>Unofficial student project. Not affiliated with BITS Pilani or CCIT.</span>
+    <a href="https://github.com/sam4rth/bits-wifi-autologin">Source on GitHub</a>
+  </div>
+</footer>
+
+<script>
+  // On a phone, put the Android download first.
+  if (/Android/i.test(navigator.userAgent)) {
+    const a = document.getElementById('dl-android'), w = document.getElementById('dl-win');
+    a.classList.replace('btn-ghost', 'btn-go'); w.classList.replace('btn-go', 'btn-ghost');
+    a.parentNode.insertBefore(a, w);
+  }
+  // Show the latest version; the page works the same if GitHub can't be reached.
+  fetch('https://api.github.com/repos/sam4rth/bits-wifi-autologin/releases/latest')
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.tag_name) document.getElementById('latest').textContent =
+      'Latest version ' + j.tag_name + ', released ' + new Date(j.published_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); })
+    .catch(() => {});
+</script>
+</body>
+</html>

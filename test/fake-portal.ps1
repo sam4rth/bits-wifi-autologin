@@ -1,6 +1,6 @@
 # Fake Sophos captive portal on localhost for testing BITS Autologin without touching the real campus session.
-# Accounts: "good"/"ok" works, anything else is "Invalid user name/password". GET /kick logs the session out.
-param([int]$Port = 8099, [int]$Minutes = 5)
+# Accounts: "good" (or -User) with password "ok" works, anything else is "Invalid user name/password". GET /kick logs the session out.
+param([int]$Port = 8099, [int]$Minutes = 5, [string]$User = "good")
 $l = New-Object Net.HttpListener
 $l.Prefixes.Add("http://localhost:$Port/")
 $l.Start()
@@ -17,7 +17,7 @@ while ((Get-Date) -lt $end) {
         '^/httpclient\.html' { $body = "<script src='/javascript/validation/httpclient.js'></script>" }
         '^/login\.xml'       {
             $form = (New-Object IO.StreamReader $req.InputStream).ReadToEnd()
-            if ($form -match 'username=good&password=ok&') { $loggedIn = $true; $body = "<requestresponse><status><![CDATA[LIVE]]></status><message><![CDATA[You are signed in as {username}]]></message></requestresponse>" }
+            if ($form -match "username=$([regex]::Escape($User))&password=ok&") { $loggedIn = $true; $body = "<requestresponse><status><![CDATA[LIVE]]></status><message><![CDATA[You are signed in as {username}]]></message></requestresponse>" }
             else { $body = "<requestresponse><status><![CDATA[LOGIN]]></status><message><![CDATA[Login failed. Invalid user name/password.]]></message></requestresponse>" }
         }
         '^/live'             { $body = "<liverequestresponse><ack><![CDATA[$(if ($loggedIn) {'ack'} else {'login_again'})]]></ack></liverequestresponse>" }

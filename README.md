@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.exe"><img src="docs/img/download-button.png" width="420" alt="Download for Windows"></a>
+  <br><a href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.apk"><b>Android: download the .apk</b></a> · <a href="https://sam4rth.github.io/bits-wifi-autologin/"><b>Step-by-step guide with screenshots</b></a>
 </p>
 
 Never type your BITS Hyderabad Wi-Fi login again. This small Windows and Android app logs you in to the campus captive portal (the "CCIT – Gateway to your web experience!" page) automatically, every time, and logs you back in if the portal kicks you out while you're still connected.
