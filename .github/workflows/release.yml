@@ -1,5 +1,6 @@
-# Builds BITS-Autologin.exe from source on a GitHub-hosted runner, signs it via SignPath (once the
-# SignPath secrets are set up), and publishes it as a GitHub release when a tag like v1.2.0 is pushed.
+# Builds BITS-Autologin.exe (Windows) and BITS-Autologin.apk (Android) from source on GitHub-hosted runners,
+# signs them (exe via SignPath once set up, apk with the release key in secrets), and publishes both as a
+# GitHub release when a tag like v1.2.0 is pushed.
 # Run it by hand (Actions tab -> Release -> Run workflow) to just build and test, without releasing.
 name: Release
 
@@ -56,11 +57,57 @@ jobs:
         shell: pwsh
         run: Copy-Item signed\BITS-Autologin.exe BITS-Autologin.exe -Force
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-exe
+          path: BITS-Autologin.exe
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Check parsing
+        run: |
+          javac -d /tmp/pt android/src/main/java/io/github/sam4rth/bitsautologin/Parse.java android/test/ParseTest.java
+          java -cp /tmp/pt io.github.sam4rth.bitsautologin.ParseTest
+
+      # Every release must use the same key, or installed copies can't update. Never publish without it.
+      - name: Build signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BITS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export BITS_KEYSTORE="$RUNNER_TEMP/release.jks"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1
+          fi
+          cd android && ./gradlew assembleRelease --no-daemon -q
+          cp build/outputs/apk/release/BITS-Autologin-release.apk ../BITS-Autologin.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: BITS-Autologin.apk
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" BITS-Autologin.exe --title "${{ github.ref_name }}" `
-            --notes "Download **BITS-Autologin.exe**, double-click, add your Wi-Fi login. Installed copies update themselves within a day."
+          gh release create "${{ github.ref_name }}" BITS-Autologin.exe BITS-Autologin.apk --repo "${{ github.repository }}" --title "${{ github.ref_name }}"             --notes "**Windows:** download **BITS-Autologin.exe**, double-click, add your Wi-Fi login. Installed copies update themselves within a day.
+          **Android:** download **BITS-Autologin.apk** on your phone, open it to install, add your Wi-Fi login. The app tells you when there's an update."

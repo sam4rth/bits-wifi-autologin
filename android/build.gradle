@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' version '8.13.0' }
+
+// One version for Windows and Android: read it from the Windows app's AssemblyVersion.
+def v = (file('../BITSAutologin.cs').text =~ /AssemblyVersion\("(\d+)\.(\d+)\.(\d+)/)[0]
+def keystore = System.getenv('BITS_KEYSTORE')
+
+android {
+    namespace 'io.github.sam4rth.bitsautologin'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.sam4rth.bitsautologin'
+        minSdk 24
+        targetSdk 36
+        versionName "${v[1]}.${v[2]}.${v[3]}"
+        versionCode v[1].toInteger() * 10000 + v[2].toInteger() * 100 + v[3].toInteger()
+    }
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('BITS_KEYSTORE_PASSWORD')
+                keyAlias 'bits'
+                keyPassword System.getenv('BITS_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        // Official APKs are signed with the release key (GitHub secret); local builds fall back to the debug key.
+        release { signingConfig keystore ? signingConfigs.release : signingConfigs.debug }
+    }
+}

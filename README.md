@@ -6,7 +6,7 @@
   <a href="https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.exe"><img src="docs/img/download-button.png" width="420" alt="Download for Windows"></a>
 </p>
 
-Never type your BITS Hyderabad Wi-Fi login again. This small Windows app logs you in to the campus captive portal (the "CCIT – Gateway to your web experience!" page) automatically, every time, and logs you back in if the portal kicks you out while you're still connected.
+Never type your BITS Hyderabad Wi-Fi login again. This small Windows and Android app logs you in to the campus captive portal (the "CCIT – Gateway to your web experience!" page) automatically, every time, and logs you back in if the portal kicks you out while you're still connected.
 
 ## Install (30 seconds)
 
@@ -17,6 +17,17 @@ Never type your BITS Hyderabad Wi-Fi login again. This small Windows app logs yo
 4. Close the window. That's it. You can delete the downloaded file.
 
 It starts by itself whenever you turn on your laptop and updates itself when a new version is released here.
+
+## Android
+
+1. On your phone, **[download BITS-Autologin.apk](https://github.com/sam4rth/bits-wifi-autologin/releases/latest/download/BITS-Autologin.apk)** and open it.
+   If the phone asks, allow installing apps from your browser (or Files app), then tap **Install**. If Play Protect warns about an unknown app, tap **More details → Install anyway**.
+2. Open **BITS Autologin**, allow notifications, type your Wi-Fi username and password, tap **Add & log in**.
+3. Tap **Allow it to run in the background** if you see it, and say yes. That's it.
+
+A quiet notification shows it's running. It logs you in whenever you join BITS Wi-Fi, and again if you get kicked out. When there's a new version it shows a notification; tap it to download and install the update over the old one (your logins are kept).
+
+On Xiaomi, Realme, OnePlus, Oppo and Vivo phones, also turn on **Autostart** for BITS Autologin in the phone's settings, or the phone may stop it.
 
 **Code signing:** this project uses the SignPath Foundation for code signing (application in progress). Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [code signing policy](CODE_SIGNING_POLICY.md).
 
@@ -35,7 +46,7 @@ Double-click it, or open **BITS Autologin** from the Start menu, to add, remove 
 
 ## Privacy
 
-- Your passwords are stored only on your PC, encrypted with Windows (DPAPI), so only your Windows account can read them.
+- Your passwords are stored only on your PC, encrypted with Windows (DPAPI) or, on Android, a key locked inside the phone (Android Keystore), so only you can read them.
 - They're sent only to the campus login page, and only on private campus addresses (never to a public Wi-Fi that imitates it).
 - The only other connections are tiny connectivity checks (`gstatic.com/generate_204`, `cp.cloudflare.com/generate_204`) and a once-a-day update check to GitHub.
 
@@ -50,6 +61,8 @@ No tools needed beyond Windows: run `build.cmd`. It compiles `BITSAutologin.cs` 
 Official releases are built from this source by GitHub Actions ([release.yml](.github/workflows/release.yml)), never on a personal PC. To release: bump `AssemblyVersion` in `BITSAutologin.cs`, then push a tag like `v1.2.0`. See the [code signing policy](CODE_SIGNING_POLICY.md).
 
 To test without touching the real portal, run the fake portal in `test/fake-portal.ps1` and start the exe with `BITS_AUTOLOGIN_TEST=1`, `BITS_AUTOLOGIN_PORTAL=http://localhost:8099` and `BITS_AUTOLOGIN_PROBE=http://localhost:8099/probe`.
+
+Android: open the `android` folder in Android Studio, or run `gradlew assembleDebug` there. Parsing checks run on a PC without a phone: `javac -d out android/src/main/java/io/github/sam4rth/bitsautologin/Parse.java android/test/ParseTest.java` then `java -cp out io.github.sam4rth.bitsautologin.ParseTest`. Debug builds can be pointed at the fake portal (reachable from the emulator as `10.0.2.2`): `adb shell am start -n io.github.sam4rth.bitsautologin/.MainActivity --es portal http://10.0.2.2:8099 --es probe http://10.0.2.2:8099/probe` (empty values reset).
 
 Files the app uses: `%LOCALAPPDATA%\Programs\BITS Autologin\` (app), `%APPDATA%\BITS Autologin\` (encrypted logins, `log.txt`).
 
