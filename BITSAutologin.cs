@@ -19,7 +19,7 @@ using System.Windows.Forms;
 using System.Xml;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
 [assembly: System.Reflection.AssemblyTitle("BITS Autologin")]
 [assembly: System.Reflection.AssemblyProduct("BITS Autologin")]
 
@@ -36,6 +36,7 @@ static class Program
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
     public static readonly string ConfigFile = Path.Combine(DataDir, "config.txt");
     public static readonly string LogFile = Path.Combine(DataDir, "log.txt");
+    public static readonly string QuitFile = Path.Combine(DataDir, "quit.txt");   // set by Quit: the startup entry and watchdog stay out until reboot
     public static readonly string Shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk");
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -73,6 +74,9 @@ static class Program
             return;
         }
         if (!fresh) { if (!tray) showEvt.Set(); return; }   // already running: show its window (the watchdog passes --tray and just leaves)
+        // shortcut: TickCount wraps after 49 days of uptime, then a Quit is forgotten early; fine for laptops.
+        if (tray && File.Exists(QuitFile) && File.GetLastWriteTime(QuitFile) > DateTime.Now.AddMilliseconds(-(double)(uint)Environment.TickCount)) return;
+        try { File.Delete(QuitFile); } catch { }   // opened by hand, or a Quit from before the last restart
 
         AppDomain.CurrentDomain.UnhandledException += (s, e) => { Log("CRASH: " + e.ExceptionObject); RestartSoon(); };
         Application.ThreadException += (s, e) => Log("UI error: " + e.Exception);
@@ -88,10 +92,10 @@ static class Program
         GC.KeepAlive(mutex);
     }
 
-    static void RestartSoon()
+    public static void RestartSoon(int seconds = 5, string args = "--tray")
     {
         // Start a fresh copy once this process (and its single-instance lock) is gone.
-        try { Hidden("cmd.exe", "/c timeout /t 5 /nobreak >nul & start \"\" \"" + InstallExe + "\" --tray"); } catch { }
+        try { Hidden("cmd.exe", "/c timeout /t " + seconds + " /nobreak >nul & start \"\" \"" + Application.ExecutablePath + "\" " + args); } catch { }
     }
 
     static void Hidden(string exe, string args)
@@ -643,7 +647,11 @@ class MainForm : Form
         check.LinkClicked += delegate { ThreadPool.QueueUserWorkItem(delegate { Updater.Run(); }); };
         var uninstall = Ui.Link("Uninstall");
         uninstall.LinkClicked += delegate { UninstallClicked(); };
-        links.Controls.Add(check); links.Controls.Add(uninstall);
+        var restart = Ui.Link("Restart");
+        restart.LinkClicked += delegate { RestartClicked(); };
+        var quit = Ui.Link("Quit");
+        quit.LinkClicked += delegate { QuitClicked(); };
+        links.Controls.Add(check); links.Controls.Add(restart); links.Controls.Add(quit); links.Controls.Add(uninstall);
         foot.Controls.Add(links);
         foot.Controls.Add(Ui.Text("You can close this window. It keeps running in the background (Wi-Fi icon near the clock); open \"BITS Autologin\" from Start to come back.", 8.5f, false, Ui.Muted, inner));
         col.Controls.Add(foot);
@@ -654,6 +662,8 @@ class MainForm : Form
         menu.Items.Add("Open", null, delegate { ShowWindow(); });
         menu.Items.Add("Log in now", null, delegate { CheckSoon(true); });
         menu.Items.Add("Check for updates", null, delegate { ThreadPool.QueueUserWorkItem(delegate { Updater.Run(); }); });
+        menu.Items.Add("Restart", null, delegate { RestartClicked(); });
+        menu.Items.Add("Quit", null, delegate { QuitClicked(); });
         menu.Items.Add("Uninstall", null, delegate { UninstallClicked(); });
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { ShowWindow(); };
@@ -715,9 +725,19 @@ class MainForm : Form
         base.OnFormClosing(e);
     }
 
-    public void ShowWindow() { showOnStart = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
+    public void ShowWindow() { RefreshList(); showOnStart = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
 
     public void Quit() { quitting = true; tray.Visible = false; Application.Exit(); }
+
+    void RestartClicked() { Program.Log("Restarting"); Program.RestartSoon(1, ""); Quit(); }
+
+    void QuitClicked()
+    {
+        if (MessageBox.Show("Quit BITS Autologin?\n\nIt won't log you in until you open it from Start or restart the PC.", Program.AppName, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        try { File.WriteAllText(Program.QuitFile, DateTime.Now.ToString("s")); } catch { }
+        Program.Log("Quit by user");
+        Quit();
+    }
 
     bool IsBad(string user) { DateTime t; return badUntil.TryGetValue(user, out t) && DateTime.Now < t; }
 

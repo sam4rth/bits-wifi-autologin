@@ -41,7 +41,7 @@ On Xiaomi, Realme, OnePlus, Oppo and Vivo phones, also turn on **Autostart** for
 - If the app ever crashes, it restarts itself, and a background check every 15 minutes makes sure it's running.
 
 **Icon near the clock** (may be hidden under `^`): green = logged in · orange = logging in · red = login failed · grey = not on BITS Wi-Fi.
-Double-click it, or open **BITS Autologin** from the Start menu, to add, remove or reorder logins.
+Double-click it, or open **BITS Autologin** from the Start menu, to add, remove or reorder logins. Right-click it (or use the links at the bottom of the window) to **Restart** the app or **Quit** it until you next open it or restart the PC.
 
 > Windows may keep showing "No internet, action needed" on BITS Wi-Fi even while you're online. That's because the campus network blocks Microsoft's connectivity-check site. If web pages load, you're fine.
 
